@@ -39,31 +39,60 @@ function loadImage(file) {
   });
 }
 
-function seek(video, t) {
-  return new Promise((resolve) => {
-    const done = () => { video.removeEventListener("seeked", done); resolve(); };
-    video.addEventListener("seeked", done);
-    video.currentTime = t;
+// Resolve on `event`, or reject after `ms` so a stuck browser never hangs the UI.
+function waitFor(el, event, ms) {
+  return new Promise((resolve, reject) => {
+    const done = () => { clearTimeout(timer); el.removeEventListener(event, done); el.removeEventListener("error", fail); resolve(); };
+    const fail = () => { clearTimeout(timer); el.removeEventListener(event, done); el.removeEventListener("error", fail); reject(new Error("unsupported")); };
+    const timer = setTimeout(() => { el.removeEventListener(event, done); el.removeEventListener("error", fail); reject(new Error("timeout")); }, ms);
+    el.addEventListener(event, done);
+    el.addEventListener("error", fail);
   });
 }
 
-async function videoFrames(file, count) {
+async function seek(video, t) {
+  if (Math.abs(video.currentTime - t) < 0.01) t += 0.02;   // same position never fires "seeked"
+  const p = waitFor(video, "seeked", 8000);
+  video.currentTime = t;
+  await p;
+  // Make sure the new frame is actually painted before we copy it.
+  if (video.requestVideoFrameCallback) await Promise.race([new Promise((r) => video.requestVideoFrameCallback(r)), new Promise((r) => setTimeout(r, 300))]);
+  else await new Promise((r) => setTimeout(r, 60));
+}
+
+const isVideoFile = (f) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv|avi|3gp)$/i.test(f.name);
+
+async function videoFrames(file, count, onProgress) {
   const url = URL.createObjectURL(file);
   const video = document.createElement("video");
-  video.muted = true; video.playsInline = true; video.preload = "auto"; video.src = url;
-  await new Promise((resolve, reject) => {
-    video.onloadeddata = resolve;
-    video.onerror = () => reject(new Error("unsupported"));
-  });
-  const dur = isFinite(video.duration) ? video.duration : 0;
-  const n = dur < 4 ? 2 : count;
-  const times = Array.from({ length: n }, (_, i) => Math.min(dur - 0.05, (dur * (i + 0.5)) / n));
-  const frames = [];
-  for (const t of times) {
-    await seek(video, Math.max(0, t));
-    frames.push({ t, el: video, w: video.videoWidth, h: video.videoHeight, snap: toJpeg(video, video.videoWidth, video.videoHeight, 1024, 0.75) });
+  video.muted = true; video.playsInline = true; video.preload = "auto";
+  video.setAttribute("playsinline", ""); video.setAttribute("muted", "");
+  // iPhone Safari only decodes videos that are in the page; keep it invisible.
+  Object.assign(video.style, { position: "fixed", left: "-9999px", top: 0, width: "2px", height: "2px", opacity: 0 });
+  document.body.appendChild(video);
+  try {
+    const meta = waitFor(video, "loadedmetadata", 20000);
+    video.src = url; video.load();
+    await meta;
+    if (!video.videoWidth) throw new Error("unsupported");   // audio-only or undecodable codec (e.g. HEVC on Windows)
+    // iOS won't hand over frames until playback has started once.
+    try { await video.play(); video.pause(); } catch { /* autoplay blocked: seeking still works on most browsers */ }
+    const dur = isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+    const n = dur < 4 ? Math.min(2, count) : count;
+    const times = Array.from({ length: n }, (_, i) => Math.max(0, Math.min(dur - 0.1, (dur * (i + 0.5)) / n)));
+    const frames = [];
+    for (let i = 0; i < times.length; i++) {
+      onProgress?.(i + 1, times.length);
+      await seek(video, times[i]);
+      frames.push({ t: times[i], snap: toJpeg(video, video.videoWidth, video.videoHeight, 1024, 0.75) });
+    }
+    return { url, duration: dur, frames, w: video.videoWidth, h: video.videoHeight };
+  } catch (e) {
+    URL.revokeObjectURL(url);
+    throw e;
+  } finally {
+    video.pause(); video.removeAttribute("src"); video.load(); video.remove();
   }
-  return { url, duration: dur, frames, w: video.videoWidth, h: video.videoHeight };
 }
 
 // Re-encode every image so the whole request fits the size budget.
@@ -94,6 +123,7 @@ export function CoachSection({ stats }) {
   const [context, setContext] = useState("");
   const [web, setWeb] = useState(false);
   const [preparing, setPreparing] = useState(false);
+  const [progress, setProgress] = useState("");
   const [history, setHistory] = useState([]);     // API messages with display text
   const [streaming, setStreaming] = useState("");
   const [busy, setBusy] = useState(false);
@@ -109,21 +139,28 @@ export function CoachSection({ stats }) {
     const list = Array.from(files || []).slice(0, Math.max(0, MAX_ITEMS - items.length));
     if (!list.length) { if (files?.length) setError(`You can add up to ${MAX_ITEMS} photos or videos.`); return; }
     setPreparing(true);
-    const added = []; const failed = [];
-    for (const f of list) {
+    const added = []; const failed = []; const tooSlow = [];
+    for (const [k, f] of list.entries()) {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const label = list.length > 1 ? `File ${k + 1} of ${list.length}` : "";
       try {
-        if (f.type.startsWith("video/")) {
-          const v = await videoFrames(f, FRAMES_PER_VIDEO);
-          added.push({ id, kind: "video", name: f.name, url: v.url, w: v.w, h: v.h, duration: v.duration, frames: v.frames.map(({ t, snap }) => ({ t, snap })) });
+        if (isVideoFile(f)) {
+          setProgress(`${label ? label + " · " : ""}Reading video…`);
+          const v = await videoFrames(f, FRAMES_PER_VIDEO, (i, n) => setProgress(`${label ? label + " · " : ""}Frame ${i} of ${n}`));
+          added.push({ id, kind: "video", name: f.name, url: v.url, w: v.w, h: v.h, duration: v.duration, frames: v.frames });
         } else {
+          setProgress(label || "Reading photo…");
           const { img, url } = await loadImage(f);
           added.push({ id, kind: "photo", name: f.name, url, img, w: img.naturalWidth, h: img.naturalHeight });
         }
-      } catch { failed.push(f.name); }
+      } catch (e) { (e.message === "timeout" ? tooSlow : failed).push(f.name); }
     }
     setItems((prev) => [...prev, ...added]);
-    if (failed.length) setError(`Couldn't read ${failed.join(", ")}. Try exporting as JPG/PNG (photos) or MP4/MOV (videos).`);
+    const msgs = [];
+    if (failed.length) msgs.push(`Couldn't read ${failed.join(", ")}. This browser can't decode that format (often HEVC / 4K .mov). Export it as an H.264 MP4 (1080p is plenty), or for photos as JPG/PNG.`);
+    if (tooSlow.length) msgs.push(`${tooSlow.join(", ")} took too long to load. Try a shorter or smaller export (1080p H.264 MP4), or a 30–60 s clip of the part you want feedback on.`);
+    if (msgs.length) setError(msgs.join(" "));
+    setProgress("");
     setPreparing(false);
   }, [items.length]);
 
@@ -207,7 +244,7 @@ Review these and tell me:
             onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); addFiles(e.dataTransfer.files); }}
             style={{ width: "100%", border: `1.5px dashed ${T.border3}`, borderRadius: 16, background: "rgba(255,255,255,0.03)", color: T.text2, padding: "34px 16px", cursor: "pointer", fontFamily: "inherit", display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
             {preparing ? <Spinner size={22}/> : <Upload size={26} color={T.pink}/>}
-            <div className="display" style={{ fontSize: 18, fontWeight: 600, color: T.text }}>{preparing ? "Preparing…" : "Add photos or videos"}</div>
+            <div className="display" style={{ fontSize: 18, fontWeight: 600, color: T.text }}>{preparing ? (progress || "Preparing…") : "Add photos or videos"}</div>
             <div style={{ fontSize: 12.5, color: T.text3 }}>Tap to choose from your gallery, or drag files here · up to {MAX_ITEMS}</div>
           </button>
         ) : (
