@@ -745,12 +745,14 @@ function Dashboard({ calendar, trends, stats, loading, pendingAlert, lastScan, o
         <div style={{position:"relative",maxWidth:560}}>
           <div style={{fontSize:12,fontWeight:700,letterSpacing:1.4,textTransform:"uppercase",color:T.amber,display:"flex",alignItems:"center",gap:7}}><Mountain size={14}/>{greeting}, creator</div>
           <h1 className="hero-title">Where does the <span className="gradient-text">next story</span> start?</h1>
-          <div style={{fontSize:14,color:T.text2,lineHeight:1.55,marginBottom:18}}>Weekend road trips, café corners and style on the road. Plan it, script it and grow it here.</div>
+          <div style={{fontSize:14,color:T.text2,lineHeight:1.55,marginBottom:18}}>{PROFILE.tagline}</div>
           <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
             <PrimaryBtn onClick={()=>go("agent")}><Sparkles size={15}/>Ask your agent</PrimaryBtn>
             <Btn onClick={()=>go("coach")} color={T.text}><ImagePlus size={15}/>Review my photos</Btn>
             <Btn onClick={()=>go("calendar")} color={T.text}><CalendarDays size={15}/>Plan the week</Btn>
-            <Btn onClick={()=>go("youtube")} color={T.text}><Youtube size={15}/>YouTube package</Btn>
+            {PROFILE.planogram
+              ? <Btn onClick={()=>go("playbook")} color={T.text}><BookOpen size={15}/>Playbook</Btn>
+              : <Btn onClick={()=>go("youtube")} color={T.text}><Youtube size={15}/>YouTube package</Btn>}
           </div>
         </div>
       </section>
@@ -767,6 +769,26 @@ function Dashboard({ calendar, trends, stats, loading, pendingAlert, lastScan, o
             </div>
           ) : <div style={{fontSize:13,color:T.text2,marginTop:10}}>Add your numbers in <strong>My Stats</strong> to see them here →</div>}
         </button>
+        {PROFILE.planogram ? (() => {
+          const now = new Date(); now.setHours(0,0,0,0);
+          const next = calendar.filter(d => new Date(d.date) >= now).sort((a,b)=>new Date(a.date)-new Date(b.date)).slice(0,3);
+          return (
+            <button onClick={()=>go("playbook")} className="glass platform-yt" style={{padding:18,textAlign:"left",color:T.text,cursor:"pointer",fontFamily:"inherit"}}>
+              <div style={{display:"flex",alignItems:"center",gap:8,fontSize:12,fontWeight:700,color:"#FF9A9D",letterSpacing:.5}}><BookOpen size={16}/>NEXT ON THE PLANOGRAM</div>
+              {next.length ? (
+                <div style={{marginTop:10,display:"grid",gap:6}}>
+                  {next.map(d => (
+                    <div key={d.id} style={{display:"flex",gap:10,fontSize:13}}>
+                      <span style={{color:T.text3,minWidth:84}}>{fmtDate(d.date)}</span>
+                      <strong style={{minWidth:24}}>{d.slot||""}</strong>
+                      <span style={{color:T.text2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{d.title}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : <div style={{fontSize:13,color:T.text2,marginTop:10}}>Nothing planned. Open the <strong>Playbook</strong> →</div>}
+            </button>
+          );
+        })() : (
         <button onClick={()=>go("monetize")} className="glass platform-yt" style={{padding:18,textAlign:"left",color:T.text,cursor:"pointer",fontFamily:"inherit"}}>
           <div style={{display:"flex",alignItems:"center",gap:8,fontSize:12,fontWeight:700,color:"#FF9A9D",letterSpacing:.5}}><Youtube size={16}/>YOUTUBE</div>
           {hasStats ? (
@@ -777,6 +799,7 @@ function Dashboard({ calendar, trends, stats, loading, pendingAlert, lastScan, o
             </div>
           ) : <div style={{fontSize:13,color:T.text2,marginTop:10}}>Track your Partner Program progress in <strong>Monetize</strong> →</div>}
         </button>
+        )}
       </div>
 
       {/* Content pipeline */}
