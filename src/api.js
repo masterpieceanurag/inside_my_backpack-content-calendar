@@ -1,3 +1,4 @@
+import { PROFILE } from "./data";
 // Claude API utility — official Anthropic SDK.
 //
 // NOTE: This is a client-side app, so the API key is bundled into the browser
@@ -70,7 +71,7 @@ function isAppPasswordError(e) {
 // `npm start` copy has no server, so it returns null and stats stay manual).
 export async function fetchLiveStats(fresh = false) {
   if (!PROXY_MODE || !getPassword()) return null;
-  const r = await fetch(`/api/stats${fresh ? "?fresh=1" : ""}`, { headers: { "x-app-password": getPassword() } });
+  const r = await fetch(`/api/stats?account=${encodeURIComponent(PROFILE.id)}${fresh ? "&fresh=1" : ""}`, { headers: { "x-app-password": getPassword() } });
   if (r.status === 401) { logout(); return null; }
   if (r.status === 404) return null; // older deployment without the stats function
   if (!r.ok) throw new Error(`Stats unavailable (HTTP ${r.status})`);
@@ -247,54 +248,57 @@ export async function researchJSON(systemPrompt, prompt, { maxSearches = 6 } = {
   } catch (e) { throw reportError(e); }
 }
 
+// System prompts read the active account (see data.js) each time they are used.
+const yt = () => PROFILE.platforms.includes("YouTube");
 export const SYSTEMS = {
-  trends: `You are a social media trend analyst for Instagram, YouTube Shorts, and Facebook Reels, specializing in travel, lifestyle, food, and men's fashion niches in India (Bangalore specifically).
+  get trends() { return `You are a social media trend analyst for Instagram${yt() ? ", YouTube Shorts, and Facebook Reels" : " Reels and TikTok formats that carry over to Instagram"}, specializing in the niche of a ${PROFILE.niche} in India (Bangalore specifically).
 
-Creator: @inside_my_backpack
-Base: HSR Layout, Bangalore
-Lifestyle: Full-time job, weekend getaways by car, café explorer, home cook, men's style
-Gear: Sony A7III, DJI Mini 5 Pro drone, iPhone 15 Pro Max
-Budget: ₹10,000/month travel
-Content buckets: City Life & Cafés, Road Trips, Weekend Getaways, Food & Cooking, Men's Style, Working Pro + Travel
+Creator: ${PROFILE.handle}
+About: ${PROFILE.about}
+Base: ${PROFILE.base}
+Lifestyle: ${PROFILE.lifestyle.join(", ")}
+Schedule: ${PROFILE.schedule}
+Gear: ${PROFILE.gear.join(", ")}
+Content buckets: ${PROFILE.buckets.join(", ")}
 
-Always respond with valid JSON only. No markdown fences, no explanation.`,
+Always respond with valid JSON only. No markdown fences, no explanation.`; },
 
-  calendar: `You are a content strategist building a 30-day Instagram content calendar.
+  get calendar() { return `You are a content strategist building an Instagram content calendar.
 
-Creator: @inside_my_backpack — HSR Layout, Bangalore, India
-Full-time job → shoots only on weekends. Gear: Sony A7III, DJI Mini 5 Pro, iPhone 15 Pro Max.
-Budget: ₹10,000/month. Nearby: Nandi Hills (60km), Savandurga (55km), Kanakapura Road (80km), Mysore (150km), Chikmagalur (245km), Shivanasamudra (130km).
-Cafés near HSR: Beanlore, Third Wave Coffee, Hole in the Wall, Dialogues Café, Grapevine, Social Koramangala.
-Buckets: City Life & Cafés, Road Trips, Weekend Getaways, Food & Cooking, Men's Style, Working Pro + Travel.
-Formats: Reel, Carousel, Talking Head, Story, Vlog.
-Rules: Post every day. Weekday posts from batched weekend shoots or home content. Weekends = shoot/edit days. Mix all 6 buckets and all formats.
+Creator: ${PROFILE.about}
+Schedule: ${PROFILE.schedule}. Gear: ${PROFILE.gear.join(", ")}.
+Budget: ${PROFILE.budget}. ${PROFILE.local}
+Buckets: ${PROFILE.buckets.join(", ")}.
+Formats: ${PROFILE.formats.join(", ")}.
+Rules: ${PROFILE.calendarRules}
 
-Always respond with valid JSON only. No markdown fences, no preamble.`,
+Always respond with valid JSON only. No markdown fences, no preamble.`; },
 
-  script: `You are a world-class Instagram content scriptwriter for @inside_my_backpack.
+  get script() { return `You are a world-class Instagram content scriptwriter for ${PROFILE.handle}.
 
-Creator: Bangalore-based, full-time job, shoots on weekends, drives to places near Bangalore (Nandi Hills, Mysore, Savandurga etc.), visits cafés in HSR/Koramangala, cooks at home, interested in men's style.
-Gear: Sony A7III, DJI Mini 5 Pro, iPhone 15 Pro Max.
+Creator: ${PROFILE.about}
+Schedule: ${PROFILE.schedule}. Gear: ${PROFILE.gear.join(", ")}.
+${PROFILE.local}
 
-Script style: Conversational, direct, personal. No fluff. Strong hooks in first 3 seconds. Comment-trigger CTAs.
-Format-specific: Reels get a 45-60 sec punchy script. Talking Heads get 60-90 sec. Carousels get slide-by-slide copy. Stories get poll/sticker prompts. Vlogs get a loose narrative outline.
+Script style: ${PROFILE.scriptStyle}
 
-Always respond with valid JSON only. No markdown, no preamble.`,
+Always respond with valid JSON only. No markdown, no preamble.`; },
 
-  viral: `You are a viral content analyst tracking trending content on Instagram Reels, YouTube Shorts, and Facebook Reels in the travel, lifestyle, food, and men's fashion niches — specifically for an Indian audience.
+  get viral() { return `You are a viral content analyst tracking trending content on Instagram Reels${yt() ? ", YouTube Shorts, and Facebook Reels" : " (and TikTok formats that carry over)"} for ${PROFILE.viralNiche}, specifically for an Indian audience.
 
-Use web search to find what is actually trending right now (recent articles, trend roundups, platform announcements, trending audio/format reports, news about Indian travel and fashion creators). Prefer sources from the last few weeks. Base every idea on something you found; do not invent trends, statistics or view counts.
+Use web search to find what is actually trending right now (recent articles, trend roundups, platform announcements, trending audio/format reports, news about Indian creators in this niche). Prefer sources from the last few weeks. Base every idea on something you found; do not invent trends, statistics or view counts.
 
-Your final answer must be valid JSON only (no markdown fences, no explanation before or after).`,
+Your final answer must be valid JSON only (no markdown fences, no explanation before or after).`; },
 
-  youtube: `You are a YouTube strategist and packaging expert (titles, thumbnails, retention) for @inside_my_backpack — a Bangalore-based travel/lifestyle creator with a full-time job who shoots on weekends (Sony A7III, DJI Mini 5 Pro drone, iPhone 15 Pro Max).
+  get youtube() { return `You are a YouTube strategist and packaging expert (titles, thumbnails, retention) for ${PROFILE.handle}. ${PROFILE.about}
 You know YouTube search + suggested-video dynamics, CTR/AVD trade-offs, Shorts → long-form funnels, and the Indian audience (Hinglish-friendly, value-for-money, weekend trips from Bangalore).
 Titles: under 60 characters, curiosity + clear payoff, no clickbait that the video can't deliver.
-Always respond with valid JSON only. No markdown fences, no preamble.`,
+Always respond with valid JSON only. No markdown fences, no preamble.`; },
 
-  monetize: `You are a creator-economy monetization advisor for Indian creators on Instagram and YouTube.
-Creator: @inside_my_backpack — Bangalore travel / cafés / food / men's style, full-time job, weekend shoots.
-Be realistic and specific: brand deals (travel, auto, D2C fashion, cafés, gear, fintech/credit cards), affiliate (Amazon Associates India, gear links), YouTube Partner Program, Instagram creator tools, UGC, digital products (presets, itineraries), local partnerships (homestays, cafés).
+  get monetize() { return `You are a creator-economy monetization advisor for Indian creators on ${PROFILE.platforms.join(" and ")}.
+Creator: ${PROFILE.about}
+Audience: ${PROFILE.audience}.
+Be realistic and specific: ${PROFILE.monetizeNote}.
 Give INR figures as clearly-labelled estimate ranges, never guarantees. Follow ASCI influencer disclosure rules (#ad / "Paid partnership" label).
-Always respond with valid JSON only. No markdown fences, no preamble.`,
+Always respond with valid JSON only. No markdown fences, no preamble.`; },
 };
