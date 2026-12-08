@@ -42,3 +42,20 @@ Every change merged into `main` on GitHub re-publishes automatically.
 To change the key or password: Vercel → your project → **Settings → Environment Variables**, edit it, then **Deployments → ⋯ → Redeploy**.
 
 **Running on your computer still works the same way** (`npm start` with your `.env` file). The password screen only appears on the published version.
+
+## 5. Accounts: @inside_my_backpack and @fitsandrips
+
+Backpack OS runs both Instagram accounts. Use the **Account** switcher (top of the sidebar on a laptop,
+top-right on a phone) to move between them. Each account has its own calendar, trends, viral ideas,
+stats, agent chat and AI prompts; the app remembers which one you had open.
+
+- **@inside_my_backpack**: unchanged (same saved data as before).
+- **@fitsandrips** ("Twinkle | Fits | Cafés | Getaways"): Instagram only (no YouTube tab), a
+  **Playbook** tab with the weekly planogram, pillar balance, production pipeline and QC gates, and a
+  calendar that follows the planogram (6 feed posts a week; "AI Generate" fills the next 2 weeks of slots).
+  Docs are in `docs/fitsandrips/`; its Claude Code agents are `.claude/agents/fitsandrips-*.md`.
+
+Live Instagram numbers for @fitsandrips (optional): add `INSTAGRAM_ACCESS_TOKEN_FITSANDRIPS` in Vercel
+(a token from the same kind of Meta app as `INSTAGRAM_ACCESS_TOKEN`, logged in as @fitsandrips; it must
+be a Creator or Business account). Without it, the stats start from the 7 Dec 2026 baseline and can be
+edited by hand in My Stats.

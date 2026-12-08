@@ -3,12 +3,13 @@ import { callClaude, researchJSON, fetchLiveStats, SYSTEMS, onApiStatus, checkAp
 import { T, Pill, Spinner, Btn, PrimaryBtn, Card, PageHeader, loadStats, saveStats } from "./ui";
 import {
   Home, Bot, CalendarDays, Youtube, Instagram, Flame, Radar, Layers, ListChecks, Wallet, BarChart3, Github,
-  ImagePlus, LogOut, Backpack, Grid3X3, X, Siren, AlertTriangle, RefreshCw, Sparkles, FileText, CheckCircle2, Wand2,
+  ImagePlus, LogOut, Backpack, Shirt, BookOpen, ChevronDown, Grid3X3, X, Siren, AlertTriangle, RefreshCw, Sparkles, FileText, CheckCircle2, Wand2,
   ChevronLeft, ChevronRight, Clock, Lock, LockOpen, Mountain, Lightbulb, Users, Globe, Search, ExternalLink,
 } from "lucide-react";
 import { AgentSection, YouTubeSection, MonetizeSection, StatsSection } from "./growth";
 import { CoachSection } from "./coach";
-import { PROFILE, FORMATS, BUCKET_COLORS, MONTH_NAMES, makeSeedCalendar, fmtDate } from "./data";
+import { PROFILE, FORMATS, BUCKET_COLORS, MONTH_NAMES, makeSeedCalendar, fmtDate, skey, ACCOUNTS, ACCOUNT_IDS, savedAccountId, setActiveAccount, planogramDates } from "./data";
+import { PlaybookSection } from "./playbook";
 import { takeTripFromUrl, mergeTrip, TripImportModal } from "./tripImport";
 
 // A trip planner can hand its posting plan over in the URL (#trip=…). Read it once, before login.
@@ -236,11 +237,11 @@ function DayModal({ day, onClose, onUpdate }) {
 }
 
 // ─── VIRAL SUGGESTIONS ────────────────────────────────────────────────────────
-const VIRAL_KEY = "imb_viral_ideas_v2";
+const VIRAL_KEY = () => skey("viral_ideas_v2");
 const normUrl = (u) => { try { const x = new URL(u); return (x.hostname.replace(/^www\./,"") + x.pathname).replace(/\/$/,""); } catch { return ""; } };
 
 function ViralSection({ showNotif }) {
-  const saved = (() => { try { return JSON.parse(localStorage.getItem(VIRAL_KEY)) || null; } catch { return null; } })();
+  const saved = (() => { try { return JSON.parse(localStorage.getItem(VIRAL_KEY())) || null; } catch { return null; } })();
   const [items, setItems] = useState(saved?.items || []);
   const [sources, setSources] = useState(saved?.sources || []);
   const [meta, setMeta] = useState(saved ? { at: saved.at, live: saved.live, focus: saved.focus } : null);
@@ -251,10 +252,10 @@ function ViralSection({ showNotif }) {
   const research = useCallback(async (p) => {
     setLoading(true);
     const today = new Date().toLocaleDateString("en-IN", { day:"numeric", month:"long", year:"numeric" });
-    const prompt = `Today is ${today}. Research what is trending RIGHT NOW on Instagram Reels, YouTube Shorts and Facebook Reels for Indian travel, lifestyle, food and men's fashion creators (bonus if Bangalore / South India specific).
+    const prompt = `Today is ${today}. Research what is trending RIGHT NOW on Instagram Reels, YouTube Shorts and Facebook Reels for ${PROFILE.viralNiche} (bonus if Bangalore / South India specific).
 ${p!=="All"?`Focus only on ${p}.`:"Cover all three platforms."}
 
-Creator: @inside_my_backpack — Bangalore (HSR Layout), full-time job, weekend road trips, café explorer, home cook, ex-fashion buyer. Gear: Sony A7III, DJI Mini 5 Pro drone, iPhone 15 Pro Max. The creator's best posts are relatable millennial humour over their own travel footage, emotional "missing home" stories, and useful road-trip tips.
+Creator: ${PROFILE.about} Their schedule: ${PROFILE.schedule}. What works best for them: ${PROFILE.whatWorks}.
 
 Search the web first. Then return a JSON array of 10 ideas, each grounded in something you found:
 [{
@@ -267,7 +268,7 @@ Search the web first. Then return a JSON array of 10 ideas, each grounded in som
   "niche": "travel"|"food"|"style"|"lifestyle"|"humour",
   "viralScore": number 1-100 (your estimate of momentum for THIS creator, not a measured number),
   "hook": string (first-line hook the creator can say or put on screen),
-  "adaptation": string (how the creator makes it their own with Bangalore, their gear and weekend-only schedule),
+  "adaptation": string (how the creator makes it their own with Bangalore, their gear and limited shooting time),
   "exampleAngle": string (one concrete post),
   "trendWindow": "This week"|"Next 2 weeks"|"This month"|"Evergreen"
 }]`;
@@ -279,7 +280,7 @@ Search the web first. Then return a JSON array of 10 ideas, each grounded in som
       const cleaned = data.map(it => ({ ...it, source: real.get(normUrl(it.sourceUrl)) || null }));
       const m = { at: Date.now(), live: true, focus: p };
       setItems(cleaned); setSources(found); setMeta(m);
-      try { localStorage.setItem(VIRAL_KEY, JSON.stringify({ items: cleaned, sources: found, ...m })); } catch {}
+      try { localStorage.setItem(VIRAL_KEY(), JSON.stringify({ items: cleaned, sources: found, ...m })); } catch {}
     } catch (e) {
       // Live search unavailable (e.g. disabled for the account): fall back to a brainstorm.
       try {
@@ -404,7 +405,7 @@ function BucketsSection({ calendar }) {
   const [selected, setSelected] = useState(null);
   return (
     <div>
-      <PageHeader icon={Layers} color={T.purple} title="Content Buckets" sub="Six themes built around your life: weekday professional, weekend driver, home cook and Bangalore local. Tap a bucket to see its posts."/>
+      <PageHeader icon={Layers} color={T.purple} title="Content Buckets" sub={PROFILE.bucketsBlurb}/>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(280px,100%),1fr))",gap:12}}>
         {PROFILE.buckets.map(b => {
           const posts = calendar.filter(d=>d.bucket===b);
@@ -894,12 +895,13 @@ function GitHubSection({ calendar, trends }) {
     setPushing(true); setStatus({type:"info",msg:"Pushing to GitHub…"});
     try {
       // 1. Calendar JSON
-      await pushFile("data/calendar.json", JSON.stringify(calendar,null,2), "🗓️ Update calendar data");
+      const dir = PROFILE.githubDir;
+      await pushFile(`${dir}/calendar.json`, JSON.stringify(calendar,null,2), `🗓️ Update ${PROFILE.handle} calendar data`);
       // 2. Trends JSON
-      if(trends.length>0) await pushFile("data/trends.json", JSON.stringify(trends,null,2), "📈 Update trends data");
+      if(trends.length>0) await pushFile(`${dir}/trends.json`, JSON.stringify(trends,null,2), `📈 Update ${PROFILE.handle} trends data`);
       // 3. README
-      const md = `# @inside_my_backpack — AI Content OS\n\n> AI-powered Instagram content calendar for a Bangalore-based travel/lifestyle creator.\n\n## Creator Profile\n- **Handle:** @inside_my_backpack\n- **Base:** HSR Layout, Bangalore\n- **Gear:** Sony A7III · DJI Mini 5 Pro · iPhone 15 Pro Max\n- **Budget:** ₹10,000/month travel\n\n## Content Buckets\n${PROFILE.buckets.map(b=>`- ${b}`).join("\n")}\n\n## This Month\n- **${calendar.length} posts** planned\n- **${calendar.filter(d=>d.script).length} scripts** generated\n- **${calendar.filter(d=>d.ready).length}** ready to post\n- **${trends.length} trends** tracked\n\n## Calendar Preview\n| Day | Title | Format | Bucket | Post Time |\n|-----|-------|--------|--------|----------|\n${calendar.slice(0,10).map(d=>`| D${d.id} | ${d.title?.slice(0,40)||""} | ${d.format} | ${d.bucket} | ${d.postTime} |`).join("\n")}\n\n---\n*Last updated: ${new Date().toLocaleString("en-IN")}*\n`;
-      await pushFile("README.md", md, "📝 Update README");
+      const md = `# ${PROFILE.handle} — AI Content OS\n\n> AI-powered Instagram content calendar for a ${PROFILE.niche}.\n\n## Creator Profile\n- **Handle:** ${PROFILE.handle}\n- **Base:** ${PROFILE.base}\n- **Gear:** ${PROFILE.gear.join(" · ")}\n- **Budget:** ${PROFILE.budget}\n\n## Content Buckets\n${PROFILE.buckets.map(b=>`- ${b}`).join("\n")}\n\n## This Month\n- **${calendar.length} posts** planned\n- **${calendar.filter(d=>d.script).length} scripts** generated\n- **${calendar.filter(d=>d.ready).length}** ready to post\n- **${trends.length} trends** tracked\n\n## Calendar Preview\n| Day | Title | Format | Bucket | Post Time |\n|-----|-------|--------|--------|----------|\n${calendar.slice(0,10).map(d=>`| D${d.id} | ${d.title?.slice(0,40)||""} | ${d.format} | ${d.bucket} | ${d.postTime} |`).join("\n")}\n\n---\n*Last updated: ${new Date().toLocaleString("en-IN")}*\n`;
+      await pushFile(PROFILE.id==="backpack" ? "README.md" : `${dir}/README.md`, md, "📝 Update README");
       setStatus({type:"success",msg:`✅ Pushed ${calendar.length} posts + ${trends.length} trends to GitHub!`});
     } catch(e) {
       setStatus({type:"error",msg:`❌ Push failed: ${e.message}`});
@@ -991,8 +993,8 @@ function LoginScreen() {
 }
 
 // ─── ROOT APP ─────────────────────────────────────────────────────────────────
-const CAL_KEY = "imb_calendar_v1";
-const TRENDS_KEY = "imb_trends_v2";
+const CAL_KEY = () => skey("calendar_v1");
+const TRENDS_KEY = () => skey("trends_v2");
 const linkSources = (items, found) => { const real = new Map(found.map(s => [normUrl(s.url), s])); return items.map(it => ({ ...it, source: real.get(normUrl(it.sourceUrl)) || null })); };
 const dayLabel = (iso) => new Date(iso).toLocaleDateString("en-IN", { weekday:"short", day:"numeric", month:"short" });
 
@@ -1001,7 +1003,8 @@ const NAV = [
   { id:"agent",     label:"Creator Agent", short:"Agent", icon:Bot, group:"Studio" },
   { id:"coach",     label:"Post Coach",    short:"Coach", icon:ImagePlus, group:"Studio" },
   { id:"calendar",  label:"Calendar",      icon:CalendarDays, group:"Studio" },
-  { id:"youtube",   label:"YouTube Studio",short:"YouTube", icon:Youtube, group:"Studio" },
+  { id:"youtube",   label:"YouTube Studio",short:"YouTube", icon:Youtube, group:"Studio", needs:"youtube" },
+  { id:"playbook",  label:"Playbook",      icon:BookOpen,     group:"Studio", needs:"planogram" },
   { id:"viral",     label:"Viral Ideas",   icon:Flame,        group:"Studio" },
   { id:"trends",    label:"Trends",        icon:Radar,        group:"Grow" },
   { id:"buckets",   label:"Content Buckets",short:"Buckets", icon:Layers, group:"Grow" },
@@ -1012,8 +1015,38 @@ const NAV = [
 ];
 const TAB_IDS = ["dashboard","agent","coach","calendar"];
 
+const navFor = () => NAV.filter(n => n.needs==="youtube" ? PROFILE.platforms.includes("YouTube") : n.needs==="planogram" ? !!PROFILE.planogram : true);
+
 function BrandMark({ size=40 }) {
-  return <div className="brand-mark" style={{width:size,height:size}}><Backpack size={size*0.52} strokeWidth={2}/></div>;
+  const Icon = PROFILE.id==="fitsandrips" ? Shirt : Backpack;
+  return <div className="brand-mark" style={{width:size,height:size}}><Icon size={size*0.52} strokeWidth={2}/></div>;
+}
+
+// Switch between the Instagram accounts Backpack OS manages.
+function AccountSwitcher({ accountId, onSwitch, compact }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{position:"relative"}}>
+      <button onClick={()=>setOpen(o=>!o)} aria-label="Switch account" aria-expanded={open}
+        style={{display:"flex",alignItems:"center",gap:6,background:"rgba(255,255,255,0.06)",border:`1px solid ${T.border2}`,color:T.text,borderRadius:99,padding:compact?"6px 10px":"7px 12px",fontSize:12,fontWeight:650,cursor:"pointer",fontFamily:"inherit",width:compact?"auto":"100%",justifyContent:"space-between"}}>
+        <span>{compact ? ACCOUNTS[accountId].short : <>Account: {ACCOUNTS[accountId].handle}</>}</span><ChevronDown size={14}/>
+      </button>
+      {open && (
+        <div role="menu" style={{position:"absolute",top:"calc(100% + 6px)",left:compact?"auto":0,right:compact?0:"auto",zIndex:50,minWidth:230,background:"rgba(24,19,32,0.97)",border:"1px solid rgba(255,255,255,0.14)",borderRadius:14,padding:6,boxShadow:"0 16px 40px rgba(0,0,0,.5)"}}>
+          {ACCOUNT_IDS.map(id => {
+            const a = ACCOUNTS[id];
+            return (
+              <button key={id} role="menuitem" onClick={()=>{ setOpen(false); if (id!==accountId) onSwitch(id); }}
+                style={{display:"block",width:"100%",textAlign:"left",background:id===accountId?T.accent+"22":"transparent",border:0,borderRadius:10,padding:"9px 10px",color:T.text,cursor:"pointer",fontFamily:"inherit"}}>
+                <div style={{fontSize:13,fontWeight:700}}>{a.handle}</div>
+                <div style={{fontSize:11,color:T.text2}}>{a.name}</div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function StatusPill({ apiStatus, busy, compact }) {
@@ -1030,14 +1063,21 @@ function StatusPill({ apiStatus, busy, compact }) {
 }
 
 export default function App() {
+  const [accountId, setAccountId] = useState(() => { const id = savedAccountId(); setActiveAccount(id); return id; });
+  const switchAccount = useCallback((id) => { setActiveAccount(id); setAccountId(id); window.scrollTo({top:0}); }, []);
+  // Each account gets its own workspace: calendar, trends, ideas, stats and agent chat are stored separately.
+  return <Workspace key={accountId} accountId={accountId} onSwitch={switchAccount}/>;
+}
+
+function Workspace({ accountId, onSwitch }) {
   const [view, setView] = useState("dashboard");
   const [moreOpen, setMoreOpen] = useState(false);
   const [calendar, setCalendar] = useState(() => {
-    try { const c = JSON.parse(localStorage.getItem(CAL_KEY)); if (Array.isArray(c) && c.length) return c; } catch {}
+    try { const c = JSON.parse(localStorage.getItem(CAL_KEY())); if (Array.isArray(c) && c.length) return c; } catch {}
     return makeSeedCalendar();
   });
-  useEffect(() => { try { localStorage.setItem(CAL_KEY, JSON.stringify(calendar)); } catch {} }, [calendar]);
-  const savedTrends = (() => { try { return JSON.parse(localStorage.getItem(TRENDS_KEY)) || null; } catch { return null; } })();
+  useEffect(() => { try { localStorage.setItem(CAL_KEY(), JSON.stringify(calendar)); } catch {} }, [calendar]);
+  const savedTrends = (() => { try { return JSON.parse(localStorage.getItem(TRENDS_KEY())) || null; } catch { return null; } })();
   const [trends, setTrends] = useState(savedTrends?.trends || []);
   const [trendSources, setTrendSources] = useState(savedTrends?.sources || []);
   const [, setAlerts] = useState([]);
@@ -1058,6 +1098,7 @@ export default function App() {
     setLiveLoading(true);
     try {
       const r = await fetchLiveStats(fresh);
+      if (r && r.account && r.account !== PROFILE.id) return;
       if (r) {
         setLive(r);
         if (Object.keys(r.values || {}).length) {
@@ -1079,7 +1120,7 @@ export default function App() {
     try {
       const today = new Date().toLocaleDateString("en-IN",{day:"numeric",month:"long",year:"numeric"});
       const { data, sources: found } = await researchJSON(SYSTEMS.trends,
-        `Today is ${today}. Search the web for what is trending RIGHT NOW (roughly the last 2-3 weeks and the coming 2 weeks) that a Bangalore travel / café / food / men's style creator could post about: Instagram Reels and YouTube Shorts formats, Indian travel and food trends, Bangalore and Karnataka events, festivals, weather, places going viral.
+        `Today is ${today}. Search the web for what is trending RIGHT NOW (roughly the last 2-3 weeks and the coming 2 weeks) that a ${PROFILE.niche} could post about: Instagram Reels${PROFILE.platforms.includes("YouTube")?" and YouTube Shorts":""} formats, trending hooks and audio, Bangalore and Karnataka events, festivals, weather, new café openings and places going viral.
 Only include trends you found real evidence for; it's fine to return fewer than 8.
 Return JSON: {"trends":[{"title":string,"description":string,"platform":string,"category":string,"strength":"High"|"Medium"|"Low","contentIdea":string (specific to this creator),"hashtags":string[],"evidence":string (what you found, naming the source),"sourceUrl":string (the exact URL of a search result you used)}]}`, { maxSearches: 6 });
       const list = data?.trends;
@@ -1087,7 +1128,7 @@ Return JSON: {"trends":[{"title":string,"description":string,"platform":string,"
       const linked = linkSources(list, found);
       const at = new Date();
       setTrends(linked); setTrendSources(found); setLastScan(at);
-      try { localStorage.setItem(TRENDS_KEY, JSON.stringify({ trends: linked, sources: found, at: at.toISOString() })); } catch {}
+      try { localStorage.setItem(TRENDS_KEY(), JSON.stringify({ trends: linked, sources: found, at: at.toISOString() })); } catch {}
       showNotif(linked.length ? `✅ ${linked.length} live trends found from ${found.length} web sources` : "No clear trends found right now. Try again later.", linked.length ? "success" : "info");
     } catch(e){ showNotif(`Trend scan failed: ${e.message || "unknown error"}`,"error"); }
     setLoading(l=>({...l,trends:false}));
@@ -1095,17 +1136,28 @@ Return JSON: {"trends":[{"title":string,"description":string,"platform":string,"
 
   const generateCalendar = useCallback(async () => {
     setLoading(l=>({...l,calendar:true}));
-    showNotif("🤖 Building your 30-day calendar… this takes about a minute.","info");
+    showNotif(PROFILE.planogram ? "🤖 Filling the next 2 weeks of the planogram… this takes about a minute." : "🤖 Building your 30-day calendar… this takes about a minute.","info");
     try {
       const start = new Date(); start.setDate(start.getDate()+1); start.setHours(9,0,0,0);
       const tSum = trends.length>0 ? trends.map(t=>`- ${t.title}: ${t.description} (${t.strength})`).join("\n") : "No trend scan yet: use what's seasonal in Bangalore and India for these dates (festivals, weather, holidays).";
       const todayStart = new Date(); todayStart.setHours(0,0,0,0);
       const keep = calendar.filter(d => d.locked && new Date(d.date) >= todayStart);
       const taken = new Set(keep.map(d => new Date(d.date).toDateString()));
-      const windowDates = Array.from({length:30},(_,i)=>{ const d=new Date(start); d.setDate(d.getDate()+i); return d; });
-      const freeDates = windowDates.filter(d => !taken.has(d.toDateString()));
-      if (!freeDates.length) throw new Error("All 30 days are locked. Unlock some posts first.");
-      const days = freeDates.map((d,i)=>`${i+1}. ${d.toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"})}`).join("\n");
+      // Planogram accounts fill fixed weekly slots for 2 weeks; others get one post a day for 30 days.
+      let windowDates, slots = null;
+      if (PROFILE.planogram) {
+        const mon = new Date(start); mon.setDate(mon.getDate() - ((mon.getDay()+6)%7));
+        const end = new Date(start); end.setDate(end.getDate()+14);
+        slots = planogramDates(mon, 3).filter(p => p.date >= start && p.date < end);
+        windowDates = slots.map(p => p.date);
+      } else {
+        windowDates = Array.from({length:30},(_,i)=>{ const d=new Date(start); d.setDate(d.getDate()+i); return d; });
+      }
+      const freeIdx = windowDates.map((d,i)=>i).filter(i => !taken.has(windowDates[i].toDateString()));
+      const freeDates = freeIdx.map(i => windowDates[i]);
+      const freeSlots = slots ? freeIdx.map(i => slots[i]) : null;
+      if (!freeDates.length) throw new Error("Every date in the window is locked. Unlock some posts first.");
+      const days = freeDates.map((d,i)=>`${i+1}. ${d.toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"})}${freeSlots?` — slot ${freeSlots[i].slot}: ${freeSlots[i].format} ${freeSlots[i].length} at ${freeSlots[i].time}, pillar "${freeSlots[i].bucket}", series "${freeSlots[i].series}"`:""}`).join("\n");
       const lockedNote = keep.length ? `\n\nAlready planned and LOCKED (keep these; don't repeat their topics):\n${keep.map(d=>`- ${dayLabel(d.date)}: ${d.title} (${d.format}, ${d.bucket})`).join("\n")}` : "";
       const schema = {
         type:"object", additionalProperties:false, required:["posts"],
@@ -1114,10 +1166,10 @@ Return JSON: {"trends":[{"title":string,"description":string,"platform":string,"
           required:["day","format","bucket","title","hook","caption","cta","hashtags","postTime","trendUsed"],
           properties:{
             day:{type:"integer"},
-            format:{type:"string",enum:["Reel","Carousel","Talking Head","Story","Vlog"]},
+            format:{type:"string",enum:PROFILE.formats},
             bucket:{type:"string",enum:PROFILE.buckets},
             title:{type:"string"}, hook:{type:"string"}, caption:{type:"string"}, cta:{type:"string"}, hashtags:{type:"string"},
-            postTime:{type:"string",enum:["7:00 AM","7:30 AM","8:00 AM","9:00 AM","7:00 PM","8:00 PM","9:00 PM"]},
+            postTime:{type:"string",enum:PROFILE.postTimes},
             trendUsed:{anyOf:[{type:"string"},{type:"null"}]},
           } } } },
       };
@@ -1128,13 +1180,13 @@ ${days}${lockedNote}
 Current trends:
 ${tSum}
 
-What works best for this creator (from their real data): relatable millennial humour over their own travel footage, emotional "missing home" (Bihar → Bangalore) stories, useful road-trip tips, Bangalore weekend spots with the value in the first line. Their audience is mostly 25-34 working professionals, so evenings (7-9 PM IST) are good posting times.
+What works best for this creator (from their real data): ${PROFILE.whatWorks}. Audience: ${PROFILE.audience}.
 
-Rules: mix all 6 buckets and all 5 formats; the creator shoots only on weekends, so weekday posts must use home/city content or footage from earlier trips; plan 4 weekend shoot days.
+Rules: ${PROFILE.calendarRules}
 Keep it tight: caption = 2 short sentences, hashtags = 8-12 in one string, hook = one line. Set trendUsed to the trend's name if a post uses one, else null.`, 32000, schema);
       const posts = result?.posts;
       if (!Array.isArray(posts) || posts.length===0) throw new Error(result?.raw ? "The AI's answer couldn't be read. Please try again." : "The AI returned no posts. Please try again.");
-      const fresh = posts.slice(0, freeDates.length).map((e,i)=>({ ...e, date:freeDates[i].toISOString(), aiGenerated:true, trendLocked:!!e.trendUsed, locked:false, ready:false, script:null }));
+      const fresh = posts.slice(0, freeDates.length).map((e,i)=>({ ...e, ...(freeSlots?{slot:freeSlots[i].slot,format:freeSlots[i].format,postTime:freeSlots[i].time,bucket:PROFILE.buckets.includes(e.bucket)?e.bucket:freeSlots[i].bucket}:{}), date:freeDates[i].toISOString(), aiGenerated:true, trendLocked:!!e.trendUsed, locked:false, ready:false, script:null }));
       const updated = [...keep, ...fresh].sort((a,b)=>new Date(a.date)-new Date(b.date)).map((d,i)=>({ ...d, id:i+1 }));
       setCalendar(updated);
       showNotif(`✅ Calendar ready: ${fresh.length} new posts${keep.length?`, ${keep.length} locked post${keep.length>1?"s":""} kept`:""}.`,"success");
@@ -1149,9 +1201,9 @@ Keep it tight: caption = 2 short sentences, hashtags = 8-12 in one string, hook 
       const target = calendar.filter(d => new Date(d.date) >= tomorrow && !d.locked).sort((a,b)=>new Date(a.date)-new Date(b.date))[0];
       const today = new Date().toLocaleDateString("en-IN",{day:"numeric",month:"long",year:"numeric"});
       const { data, sources: found } = await researchJSON(SYSTEMS.trends,
-        `Today is ${today}. Search the web for anything that broke in roughly the LAST 72 HOURS that a Bangalore travel / café / food / men's style creator should react to quickly: a place or event in Bangalore/Karnataka going viral, a festival or weather moment, a new Reels/Shorts format or audio taking off in India, a food or fashion moment.
+        `Today is ${today}. Search the web for anything that broke in roughly the LAST 72 HOURS that a ${PROFILE.niche} should react to quickly: a place or event in Bangalore/Karnataka going viral, a festival or weather moment, a new Reels/Shorts format or audio taking off in India, a food or fashion moment.
 Be strict: if nothing genuinely new and relevant broke in that window, say so instead of inventing one.
-Return JSON: {"hasAlert":boolean,"reason":string (one line: what you checked / why no alert),"alert":{"title":string,"description":string,"platform":string,"category":string,"evidence":string (what happened and when, naming the source),"sourceUrl":string (exact URL of a search result),"contentIdea":string,"replacementPost":{"title":string,"hook":string,"caption":string (2 sentences),"cta":string,"hashtags":string,"format":"Reel"|"Carousel"|"Talking Head"|"Story"|"Vlog","bucket":${JSON.stringify(PROFILE.buckets.join("|"))}}} or null}`, { maxSearches: 5 });
+Return JSON: {"hasAlert":boolean,"reason":string (one line: what you checked / why no alert),"alert":{"title":string,"description":string,"platform":string,"category":string,"evidence":string (what happened and when, naming the source),"sourceUrl":string (exact URL of a search result),"contentIdea":string,"replacementPost":{"title":string,"hook":string,"caption":string (2 sentences),"cta":string,"hashtags":string,"format":${JSON.stringify(PROFILE.formats.join("|"))},"bucket":${JSON.stringify(PROFILE.buckets.join("|"))}}} or null}`, { maxSearches: 5 });
       if (data?.hasAlert && data.alert) {
         const [a] = linkSources([data.alert], found);
         const rp = a.replacementPost || {};
@@ -1192,7 +1244,8 @@ Return JSON: {"hasAlert":boolean,"reason":string (one line: what you checked / w
 
   const busy = loading.trends||loading.calendar||loading.alert;
   const go = (id) => { setView(id); setMoreOpen(false); window.scrollTo({top:0}); };
-  const groups = [...new Set(NAV.map(n=>n.group))];
+  const nav = navFor();
+  const groups = [...new Set(nav.map(n=>n.group))];
   const moreActive = !TAB_IDS.includes(view);
 
   return (
@@ -1207,13 +1260,14 @@ Return JSON: {"hasAlert":boolean,"reason":string (one line: what you checked / w
             <BrandMark/>
             <div>
               <div className="brand-name">Backpack OS</div>
-              <div className="brand-sub">@inside_my_backpack · Bangalore</div>
+              <div className="brand-sub">{PROFILE.handle} · {PROFILE.city}</div>
             </div>
           </div>
+          <div style={{margin:"4px 0 10px"}}><AccountSwitcher accountId={accountId} onSwitch={onSwitch}/></div>
           {groups.map(g => (
             <div key={g}>
               <div className="nav-group">{g}</div>
-              {NAV.filter(n=>n.group===g).map(n => {
+              {nav.filter(n=>n.group===g).map(n => {
                 const Icon = n.icon;
                 return (
                   <button key={n.id} className={`nav-item ${view===n.id?"active":""}`} onClick={()=>go(n.id)}>
@@ -1237,10 +1291,11 @@ Return JSON: {"hasAlert":boolean,"reason":string (one line: what you checked / w
             <BrandMark size={34}/>
             <div>
               <div className="brand-name">Backpack OS</div>
-              <div className="brand-sub">@inside_my_backpack</div>
+              <div className="brand-sub">{PROFILE.handle}</div>
             </div>
           </div>
           <div style={{display:"flex",gap:8,alignItems:"center"}}>
+            <AccountSwitcher accountId={accountId} onSwitch={onSwitch} compact/>
             {pendingAlert&&<button onClick={()=>go("trends")} aria-label="Trend alert" style={{background:T.red+"20",border:`1px solid ${T.red}50`,color:T.red,borderRadius:99,width:34,height:34,display:"flex",alignItems:"center",justifyContent:"center"}}><Siren size={16}/></button>}
             <StatusPill apiStatus={apiStatus} busy={busy} compact/>
           </div>
@@ -1262,6 +1317,7 @@ Return JSON: {"hasAlert":boolean,"reason":string (one line: what you checked / w
             {view==="stats"     && <StatsSection stats={stats} setStats={setStats} showNotif={showNotif} live={live} liveLoading={liveLoading} onRefresh={()=>refreshLive(true)}/>}
             {view==="calendar"  && <CalendarSection calendar={calendar} onDayClick={setSelectedDay} onGenerate={generateCalendar} loadingCal={loading.calendar} onImportTrip={()=>setTripImport({})}/>}
             {view==="viral"     && <ViralSection showNotif={showNotif}/>}
+            {view==="playbook"  && <PlaybookSection calendar={calendar} go={go}/>}
             {view==="buckets"   && <BucketsSection calendar={calendar}/>}
             {view==="trends"    && <TrendsSection trends={trends} sources={trendSources} loading={loading.trends} onScan={fetchTrends} lastScan={lastScan} pendingAlert={pendingAlert} onAccept={acceptAlert} onDismiss={()=>setPendingAlert(null)}/>}
             {view==="tracker"   && <TrackerSection calendar={calendar}/>}
@@ -1285,7 +1341,7 @@ Return JSON: {"hasAlert":boolean,"reason":string (one line: what you checked / w
                 <button onClick={()=>setMoreOpen(false)} aria-label="Close" style={{background:"transparent",border:0,color:T.text2,padding:4}}><X size={20}/></button>
               </div>
               <div className="more-grid">
-                {NAV.filter(n=>!TAB_IDS.includes(n.id)).map(n => {
+                {nav.filter(n=>!TAB_IDS.includes(n.id)).map(n => {
                   const Icon = n.icon;
                   return <button key={n.id} className={`more-item ${view===n.id?"active":""}`} onClick={()=>go(n.id)}><Icon size={22} strokeWidth={1.8} color={view===n.id?T.accent:undefined}/>{n.short||n.label}</button>;
                 })}

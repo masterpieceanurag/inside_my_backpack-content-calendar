@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { callClaude, agentChat, SYSTEMS } from "./api";
-import { PROFILE } from "./data";
+import { PROFILE, skey } from "./data";
 import { T, Pill, Spinner, Btn, PrimaryBtn, Card, Label, Markdown, PageHeader, inputStyle, saveStats } from "./ui";
 import { RefreshCw, BarChart3, Bot, Youtube, Wallet, Rocket, Instagram, Sparkles, Trash2, Send, Lightbulb, Clapperboard, Map, Mail, Save } from "lucide-react";
 
@@ -89,7 +89,15 @@ const MODES = {
     brief:"Focus on monetization: brand deals and pricing, pitching, affiliate, YouTube Partner Program, Instagram creator monetisation tools, digital products, and local partnerships — with realistic INR estimates and ASCI disclosure rules." },
 };
 
-const QUICK = [
+const QUICK_FR = [
+  "Audit my numbers against the 1.2K baseline and tell me the 3 biggest levers this month",
+  "Which planogram slot should I double down on, and which series should I swap?",
+  "Fill this week's R2 trend slot: what is breaking out for women's fashion and cafés in Bengaluru?",
+  "Which Bengaluru cafés should I pitch for Collab posts first, and what do I offer?",
+  "Which fashion and beauty brands can I pitch without clashing with my AJIO job?",
+  "What's the fastest realistic path to my first paid collab?",
+];
+const QUICK_BACKPACK = [
   "Audit my current numbers and tell me the 3 biggest levers for growth this month",
   "Give me a 4-week plan to post on BOTH Instagram and YouTube with only weekend shooting time",
   "What should my first 10 YouTube videos be? Include titles with real search demand",
@@ -98,16 +106,20 @@ const QUICK = [
   "What's the fastest realistic path to my first ₹10,000 from content?",
 ];
 
-const HISTORY_KEY = "imb_agent_history_v1";
+const HISTORY_KEY = () => skey("agent_history_v1");
 
 function buildSystem(mode, stats, calendar, trends) {
   const upcoming = (calendar || []).slice(0, 10).map(d => `- ${d.title} (${d.format}, ${d.bucket})`).join("\n");
   const tr = (trends || []).slice(0, 6).map(t => `- ${t.title}`).join("\n");
-  return `You are the personal content-creation, growth and monetization agent for ${PROFILE.handle}, a creator on Instagram and YouTube.
+  return `You are the personal content-creation, growth and monetization agent for ${PROFILE.handle}, a creator on ${PROFILE.platforms.join(" and ")}.
+
+${PROFILE.about}
 
 ## Creator profile
-- Base: ${PROFILE.base}. Full-time job; shoots on weekends, edits weekday evenings.
-- Gear: ${PROFILE.gear.join(", ")}. Travel budget ${PROFILE.budget}.
+- Base: ${PROFILE.base}. Schedule: ${PROFILE.schedule}.
+- Audience: ${PROFILE.audience}.
+- What works: ${PROFILE.whatWorks}.
+- Gear: ${PROFILE.gear.join(", ")}. Budget: ${PROFILE.budget}.
 - Content buckets: ${PROFILE.buckets.join(", ")}.
 - Lifestyle: ${PROFILE.lifestyle.join(", ")}.
 
@@ -133,7 +145,7 @@ ${tr || "(none scanned yet)"}
 export function AgentSection({ stats, calendar, trends }) {
   const [mode, setMode] = useState("growth");
   const [history, setHistory] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(HISTORY_KEY)) || []; } catch { return []; }
+    try { return JSON.parse(localStorage.getItem(HISTORY_KEY())) || []; } catch { return []; }
   });
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -142,7 +154,7 @@ export function AgentSection({ stats, calendar, trends }) {
   const endRef = useRef(null);
 
   useEffect(() => {
-    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-40))); } catch {}
+    try { localStorage.setItem(HISTORY_KEY(), JSON.stringify(history.slice(-40))); } catch {}
   }, [history]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior:"smooth" }); }, [history, streaming]);
 
@@ -185,7 +197,7 @@ export function AgentSection({ stats, calendar, trends }) {
               <div className="display" style={{fontSize:20,fontWeight:600,color:T.text,marginBottom:4}}>What are we creating today?</div>
               <div style={{fontSize:13,color:T.text3,marginBottom:14}}>Ask anything, or start with one of these:</div>
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(260px,100%),1fr))",gap:8}}>
-                {QUICK.map(q => (
+                {(PROFILE.id==="fitsandrips"?QUICK_FR:QUICK_BACKPACK).map(q => (
                   <button key={q} onClick={()=>send(q)} style={{textAlign:"left",background:"rgba(255,255,255,0.05)",border:`1px solid ${T.border2}`,borderRadius:14,padding:"12px 14px",color:T.text,fontSize:13,cursor:"pointer",lineHeight:1.45,fontFamily:"inherit",display:"flex",gap:10,alignItems:"flex-start"}}><Sparkles size={15} color={T.amber} style={{flexShrink:0,marginTop:2}}/>{q}</button>
                 ))}
               </div>
@@ -404,7 +416,7 @@ export function MonetizeSection({ stats, showNotif }) {
   const [plan, setPlan] = useState(null);
   const [rates, setRates] = useState(null);
   const [pitch, setPitch] = useState(null);
-  const [brand, setBrand] = useState({ name:"", category:"Travel / homestays", ask:"" });
+  const [brand, setBrand] = useState({ name:"", category:PROFILE.brandCategories[0], ask:"" });
   const [loading, setLoading] = useState({});
   const run = async (key, fn) => {
     setLoading(l=>({...l,[key]:true}));
@@ -452,7 +464,7 @@ Write a brand pitch.
 Return JSON:
 {
   "subject": string,
-  "email": string (short, personalised, 120-180 words, concrete content idea, clear package + CTA, sign-off as @inside_my_backpack with a [Your name] placeholder),
+  "email": string (short, personalised, 120-180 words, concrete content idea, clear package + CTA, sign-off as ${PROFILE.handle} with a [Your name] placeholder),
   "dm": string (Instagram DM version, under 60 words),
   "contentIdeas": [{"title":string,"format":string,"why":string}] (3),
   "package": string (suggested deliverables + price range in INR),
@@ -564,7 +576,7 @@ Return JSON:
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:8}}>
             <input value={brand.name} onChange={e=>setBrand({...brand,name:e.target.value})} placeholder="Brand (e.g. Zostel, Bewakoof)" style={inputStyle}/>
             <select value={brand.category} onChange={e=>setBrand({...brand,category:e.target.value})} style={inputStyle}>
-              {["Travel / homestays","Cafés & restaurants","Men's fashion (D2C)","Camera & tech gear","Automobile / EV","Fintech / travel credit cards","Food & kitchen","Other"].map(c=><option key={c}>{c}</option>)}
+              {PROFILE.brandCategories.map(c=><option key={c}>{c}</option>)}
             </select>
           </div>
           <input value={brand.ask} onChange={e=>setBrand({...brand,ask:e.target.value})} placeholder="Optional: product, campaign, or angle" style={{...inputStyle,marginBottom:8}}/>
