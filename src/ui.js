@@ -1,4 +1,5 @@
 import React from "react";
+import { PROFILE, skey } from "./data";
 
 // ─── TOKENS ──────────────────────────────────────────────────────────────────
 // Golden-hour palette. Colour tokens stay 6-digit hex because components add
@@ -109,16 +110,17 @@ export function Markdown({ text }) {
 }
 
 // Creator stats persisted per-browser (used by the agent + monetization tools).
-const STATS_KEY = "imb_creator_stats_v1";
+const STATS_KEY = () => skey("creator_stats_v1");
 export const DEFAULT_STATS = {
   igFollowers: 0, igAvgReelViews: 0, igEngagementRate: 0,
   ytSubscribers: 0, ytWatchHours12mo: 0, ytShortsViews90d: 0, ytUploads90d: 0, ytAvgViews: 0,
   goal: "Grow to 10K on Instagram and get YouTube monetized",
 };
 export function loadStats() {
-  try { return { ...DEFAULT_STATS, ...(JSON.parse(localStorage.getItem(STATS_KEY)) || {}) }; }
-  catch { return { ...DEFAULT_STATS }; }
+  const base = { ...DEFAULT_STATS, goal: PROFILE.goal || DEFAULT_STATS.goal, ...(PROFILE.baseline || {}) };
+  try { return { ...base, ...(JSON.parse(localStorage.getItem(STATS_KEY())) || {}) }; }
+  catch { return base; }
 }
 export function saveStats(s) {
-  try { localStorage.setItem(STATS_KEY, JSON.stringify(s)); } catch {}
+  try { localStorage.setItem(STATS_KEY(), JSON.stringify(s)); } catch {}
 }

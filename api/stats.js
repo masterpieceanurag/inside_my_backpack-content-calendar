@@ -6,12 +6,15 @@
 // Instagram (needs INSTAGRAM_ACCESS_TOKEN from a Meta app using "Instagram API
 //   with Instagram Login"): followers, recent Reel views and engagement.
 //
+// Accounts (?account=…): "backpack" (default) uses the variables above;
+//   "fitsandrips" uses INSTAGRAM_ACCESS_TOKEN_FITSANDRIPS (Instagram only).
+//
 // Each platform is optional: a missing key just leaves those numbers manual.
 // Results are cached in memory for 10 minutes per server instance.
 const { passwordOk, failDelay, sendJson } = require("./_auth");
 
 const CACHE_MS = 10 * 60 * 1000;
-let cache = null; // { at, body }
+const cache = {}; // account -> { at, body }
 
 async function getJson(url) {
   const r = await fetch(url);
@@ -77,11 +80,19 @@ module.exports = async (req, res) => {
   if (req.method !== "GET") return sendJson(res, 405, { error: "Method not allowed" });
   if (!passwordOk(req)) { await failDelay(); return sendJson(res, 401, { error: "Wrong or missing app password" }); }
 
-  const fresh = new URL(req.url, "http://localhost").searchParams.get("fresh") === "1";
-  if (!fresh && cache && Date.now() - cache.at < CACHE_MS) return sendJson(res, 200, cache.body);
+  const params = new URL(req.url, "http://localhost").searchParams;
+  const fresh = params.get("fresh") === "1";
+  const account = params.get("account") === "fitsandrips" ? "fitsandrips" : "backpack";
+  const hit = cache[account];
+  if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return sendJson(res, 200, hit.body);
 
-  const { YOUTUBE_API_KEY, YOUTUBE_CHANNEL_ID, INSTAGRAM_ACCESS_TOKEN } = process.env;
-  const body = { updatedAt: new Date().toISOString(), values: {}, sources: {}, errors: {}, configured: {
+  const env = process.env;
+  const isFr = account === "fitsandrips";
+  const YOUTUBE_API_KEY = isFr ? "" : env.YOUTUBE_API_KEY;
+  const YOUTUBE_CHANNEL_ID = isFr ? "" : env.YOUTUBE_CHANNEL_ID;
+  const INSTAGRAM_ACCESS_TOKEN = isFr ? env.INSTAGRAM_ACCESS_TOKEN_FITSANDRIPS : env.INSTAGRAM_ACCESS_TOKEN;
+  const tokenVar = isFr ? "INSTAGRAM_ACCESS_TOKEN_FITSANDRIPS" : "INSTAGRAM_ACCESS_TOKEN";
+  const body = { account, updatedAt: new Date().toISOString(), values: {}, sources: {}, errors: {}, configured: {
     youtube: !!(YOUTUBE_API_KEY && YOUTUBE_CHANNEL_ID), instagram: !!INSTAGRAM_ACCESS_TOKEN,
   } };
 
@@ -93,13 +104,13 @@ module.exports = async (req, res) => {
     .then((r) => { Object.assign(body.values, r.values); body.sources.instagram = r.username ? `@${r.username}` : "Instagram"; })
     .catch((e) => {
       body.errors.instagram = /expired|Session has expired|code 190|Error validating access token/i.test(e.message) || e.code === 190
-        ? "Instagram token expired — generate a new one in your Meta app and update INSTAGRAM_ACCESS_TOKEN in Vercel."
+        ? `Instagram token expired — generate a new one in your Meta app and update ${tokenVar} in Vercel.`
         : e.message;
     }));
   await Promise.all(jobs);
 
   // Never cache null values over manual ones.
   Object.keys(body.values).forEach((k) => body.values[k] == null && delete body.values[k]);
-  if (!Object.keys(body.errors).length) cache = { at: Date.now(), body };
+  if (!Object.keys(body.errors).length) cache[account] = { at: Date.now(), body };
   return sendJson(res, 200, body);
 };
