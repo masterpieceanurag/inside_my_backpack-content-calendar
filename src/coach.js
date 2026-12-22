@@ -50,6 +50,9 @@ function waitFor(el, event, ms) {
   });
 }
 
+// Give up on any promise after `ms` (some browsers never settle media promises).
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), ms))]);
+
 async function seek(video, t) {
   if (Math.abs(video.currentTime - t) < 0.01) t += 0.02;   // same position never fires "seeked"
   const p = waitFor(video, "seeked", 8000);
@@ -76,7 +79,8 @@ async function videoFrames(file, count, onProgress) {
     await meta;
     if (!video.videoWidth) throw new Error("unsupported");   // audio-only or undecodable codec (e.g. HEVC on Windows)
     // iOS won't hand over frames until playback has started once.
-    try { await video.play(); video.pause(); } catch { /* autoplay blocked: seeking still works on most browsers */ }
+    try { await withTimeout(video.play(), 3000); } catch { /* blocked or stalled: seeking still works on most browsers */ }
+    video.pause();
     const dur = isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
     const n = dur < 4 ? Math.min(2, count) : count;
     const times = Array.from({ length: n }, (_, i) => Math.max(0, Math.min(dur - 0.1, (dur * (i + 0.5)) / n)));
@@ -146,11 +150,11 @@ export function CoachSection({ stats }) {
       try {
         if (isVideoFile(f)) {
           setProgress(`${label ? label + " · " : ""}Reading video…`);
-          const v = await videoFrames(f, FRAMES_PER_VIDEO, (i, n) => setProgress(`${label ? label + " · " : ""}Frame ${i} of ${n}`));
+          const v = await withTimeout(videoFrames(f, FRAMES_PER_VIDEO, (i, n) => setProgress(`${label ? label + " · " : ""}Frame ${i} of ${n}`)), 60000);
           added.push({ id, kind: "video", name: f.name, url: v.url, w: v.w, h: v.h, duration: v.duration, frames: v.frames });
         } else {
           setProgress(label || "Reading photo…");
-          const { img, url } = await loadImage(f);
+          const { img, url } = await withTimeout(loadImage(f), 30000);
           added.push({ id, kind: "photo", name: f.name, url, img, w: img.naturalWidth, h: img.naturalHeight });
         }
       } catch (e) { (e.message === "timeout" ? tooSlow : failed).push(f.name); }
