@@ -95,11 +95,15 @@ async function windsor(key, fields, preset) {
   } finally { clearTimeout(t); }
 }
 
-async function instagramViaWindsor(key) {
-  const [profile, media] = await Promise.all([
-    windsor(key, ["username", "followers_count"], "last_1dT"),
-    windsor(key, ["date", "media_id", "media_type", "media_product_type", "media_views", "media_like_count", "media_comments_count"], "last_30d"),
+async function instagramViaWindsor(key, handle) {
+  const [profileRows, mediaRows] = await Promise.all([
+    windsor(key, ["account_name", "username", "followers_count"], "last_1dT"),
+    windsor(key, ["account_name", "date", "media_id", "media_type", "media_product_type", "media_views", "media_like_count", "media_comments_count"], "last_30d"),
   ]);
+  // One Windsor key can cover several Instagram accounts: keep only this one.
+  const mine = (r) => !r.account_name && !r.username ? true : [r.account_name, r.username].some((n) => String(n || "").toLowerCase() === handle);
+  const profile = profileRows.filter(mine), media = mediaRows.filter(mine);
+  if (!profile.length) throw new Error(`@${handle} isn't connected in Windsor yet. Add it under Instagram in windsor.ai.`);
   const me = profile[0] || {};
   const followers = Number(me.followers_count || 0);
   const out = { igFollowers: followers };
@@ -133,6 +137,8 @@ module.exports = async (req, res) => {
   const YOUTUBE_CHANNEL_ID = isFr ? "" : env.YOUTUBE_CHANNEL_ID;
   const INSTAGRAM_ACCESS_TOKEN = isFr ? env.INSTAGRAM_ACCESS_TOKEN_FITSANDRIPS : env.INSTAGRAM_ACCESS_TOKEN;
   const tokenVar = isFr ? "INSTAGRAM_ACCESS_TOKEN_FITSANDRIPS" : "INSTAGRAM_ACCESS_TOKEN";
+  const WINDSOR_API_KEY = env.WINDSOR_API_KEY;
+  const igHandle = isFr ? "fitsandrips" : "inside_my_backpack";
   const body = { account, updatedAt: new Date().toISOString(), values: {}, sources: {}, errors: {}, configured: {
     youtube: !!(YOUTUBE_API_KEY && YOUTUBE_CHANNEL_ID), instagram: !!(INSTAGRAM_ACCESS_TOKEN || WINDSOR_API_KEY),
   } };
@@ -145,10 +151,10 @@ module.exports = async (req, res) => {
     .then((r) => { Object.assign(body.values, r.values); body.sources.instagram = r.username ? `@${r.username}` : "Instagram"; })
     .catch((e) => {
       body.errors.instagram = /expired|Session has expired|code 190|Error validating access token/i.test(e.message) || e.code === 190
-        ? "Instagram token expired — generate a new one in your Meta app and update INSTAGRAM_ACCESS_TOKEN in Vercel."
+        ? `Instagram token expired — generate a new one in your Meta app and update ${tokenVar} in Vercel.`
         : e.message;
     }));
-  else if (WINDSOR_API_KEY) jobs.push(instagramViaWindsor(WINDSOR_API_KEY)
+  else if (WINDSOR_API_KEY) jobs.push(instagramViaWindsor(WINDSOR_API_KEY, igHandle)
     .then((r) => { Object.assign(body.values, r.values); body.sources.instagram = `${r.username ? "@" + r.username : "Instagram"} via Windsor`; })
     .catch((e) => {
       body.errors.instagram = /api.?key|unauthori[sz]ed|401|403/i.test(e.message)
