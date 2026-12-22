@@ -3,7 +3,8 @@
     { "source": "/api/anthropic/:path*", "destination": "/api/anthropic?path=:path*" }
   ],
   "functions": {
-    "api/anthropic.js": { "maxDuration": 300 }
+    "api/anthropic.js": { "maxDuration": 300 },
+    "api/stats.js": { "maxDuration": 60 }
   },
   "headers": [
     {
